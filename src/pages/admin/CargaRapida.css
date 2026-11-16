@@ -104,6 +104,22 @@
 }
 
 /* Lista de pacientes para seleccionar */
+.cp-cr-buscar {
+  margin-bottom: 8px;
+}
+
+.cp-cr-paso__hint-filtro {
+  color: var(--cp-text-faint);
+}
+
+.cp-cr-pac-vacio {
+  margin: 0;
+  padding: 24px 0;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--cp-text-muted);
+}
+
 .cp-cr-pac-lista {
   display: flex;
   flex-direction: column;

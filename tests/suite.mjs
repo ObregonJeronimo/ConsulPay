@@ -3128,6 +3128,98 @@ console.log('\n[36] Densidad: Normal por defecto, Compacta y Muy compacta');
   try { dom.window.localStorage.clear(); } catch { /* sin almacenamiento */ }
 }
 
+/* ============ 37. Buscador de la carga rapida ============ */
+console.log('\n[37] Buscar pacientes en la carga rapida');
+{
+  const { default: CargaRapidaModal } = await import('../src/pages/admin/CargaRapidaModal.jsx');
+
+  const escribirB = (el, texto) => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
+    setter.call(el, texto);
+    el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  };
+
+  const pacB = (id, apellido, nombre) => ({
+    id, consultorioId: 'C1', apellido, nombre, estado: 'activo',
+    profesionalesUids: ['EU'], metodosPagoIds: ['part'],
+  });
+  const pacientesB = [
+    pacB('B1', 'AGUILERA', 'GUILLERMINA'),
+    pacB('B2', 'AGUIRRE', 'CAMILO'),
+    pacB('B3', 'AVILA OCAMPO', 'ISABELLA'),
+    pacB('B4', 'RAFAEL', 'BENJAMÍN'),
+    pacB('B5', 'BONO', 'VINICIUS'),
+  ];
+  const metodosB = [{ id: 'part', nombre: 'Particular', porcentajeConsultorio: 20, tipo: 'inmediato' }];
+
+  globalThis.__DATA__ = { sesiones: [], pacientes: pacientesB, usuarios: [] };
+
+  const { cont } = await montar(CargaRapidaModal, {
+    esAdmin: true,
+    profesionales: [{ uid: 'EU', displayName: 'Eugenia Brocanelli', email: 'eu@test.com' }],
+    pacientes: pacientesB,
+    mapaMetodos: Object.fromEntries(metodosB.map((m) => [m.id, m])),
+    metodos: metodosB,
+    consultorioId: 'C1',
+    uid: 'A',
+    mesContexto: new Date(),
+    onClose: () => {},
+  });
+
+  // Paso 1: elegir profesional. Paso 2: "Elegir algunos".
+  await act(async () => { clic(cont.querySelector('.cp-cr-prof-btn')); });
+  const btnAlgunos = [...cont.querySelectorAll('.cp-cr-modo-btn')]
+    .find((b) => b.textContent.includes('Elegir algunos'));
+  await act(async () => { clic(btnAlgunos); });
+
+  const buscador = cont.querySelector('.cp-cr-buscar');
+  const nombresB = () => [...cont.querySelectorAll('.cp-cr-pac-item__nombre')].map((n) => n.textContent.trim());
+  const botonSeguir = () => [...cont.querySelectorAll('.cp-modal__actions button')]
+    .find((b) => /Continuar/.test(b.textContent));
+
+  chequeo('hay un buscador en la seleccion de pacientes', !!buscador);
+  chequeo('arranca mostrando a todos', nombresB().length === 5, `(${nombresB().length})`);
+
+  await act(async () => { escribirB(buscador, 'agui'); });
+  chequeo('filtra mientras se escribe',
+    nombresB().length === 2 && nombresB().every((n) => n.startsWith('AGUI')), `(${nombresB()})`);
+
+  /* Los nombres se cargan en mayusculas y con acentos: si el buscador no
+     normaliza, "benjamin" no encuentra a "BENJAMÍN". */
+  await act(async () => { escribirB(buscador, 'benjamin'); });
+  chequeo('encuentra aunque falten los acentos',
+    nombresB().length === 1 && nombresB()[0].includes('BENJAMÍN'), `(${nombresB()})`);
+
+  await act(async () => { escribirB(buscador, 'ocampo'); });
+  chequeo('tambien busca por la segunda parte del apellido',
+    nombresB().length === 1 && nombresB()[0].includes('AVILA OCAMPO'), `(${nombresB()})`);
+
+  // Elegir uno mientras esta filtrado, y seguir buscando otro.
+  await act(async () => { clic(cont.querySelector('.cp-cr-pac-item')); });
+  chequeo('se puede elegir con el filtro puesto',
+    /Continuar con 1 paciente/.test(botonSeguir()?.textContent || ''), `(${botonSeguir()?.textContent})`);
+
+  await act(async () => { escribirB(buscador, 'bono'); });
+  await act(async () => { clic(cont.querySelector('.cp-cr-pac-item')); });
+  /* Filtrar esconde, no deselecciona: si no, buscar al segundo paciente
+     perderia al primero y el buscador seria inutil. */
+  chequeo('lo elegido antes sigue contando aunque no se vea',
+    /Continuar con 2 pacientes/.test(botonSeguir()?.textContent || ''), `(${botonSeguir()?.textContent})`);
+
+  await act(async () => { escribirB(buscador, 'zzz'); });
+  chequeo('sin coincidencias lo dice',
+    /Ningún paciente coincide/.test(cont.querySelector('.cp-cr-pac-vacio')?.textContent || ''),
+    `(${cont.querySelector('.cp-cr-pac-vacio')?.textContent})`);
+  chequeo('y no pierde la seleccion',
+    /Continuar con 2 pacientes/.test(botonSeguir()?.textContent || ''), `(${botonSeguir()?.textContent})`);
+
+  await act(async () => { escribirB(buscador, ''); });
+  chequeo('al limpiar vuelven todos', nombresB().length === 5, `(${nombresB().length})`);
+  chequeo('con los dos elegidos marcados',
+    cont.querySelectorAll('.cp-cr-pac-item--sel').length === 2,
+    `(${cont.querySelectorAll('.cp-cr-pac-item--sel').length})`);
+}
+
 console.log(`\n${'='.repeat(52)}`);
 console.log(`${ok} chequeos OK, ${fallos.length} fallas`);
 if (fallos.length) { console.log('FALLAN:'); fallos.forEach((f) => console.log('  - ' + f)); }

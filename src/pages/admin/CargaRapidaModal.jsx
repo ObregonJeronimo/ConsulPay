@@ -45,6 +45,12 @@ function inputValueToDate(val) {
   if (!val) return null;
   return new Date(val);
 }
+/* Minusculas y sin acentos, para que el buscador no dependa de como se
+   escribio el nombre al cargarlo. */
+function normalizarTexto(s) {
+  return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+}
+
 function nombreProf(p) {
   return p?.displayName || p?.email || '—';
 }
@@ -372,6 +378,16 @@ function PasoModoPacientes({
   onElegirModo,
   onConfirmarSeleccion,
 }) {
+  const [busqueda, setBusqueda] = useState('');
+
+  /* Los nombres se cargan en mayusculas y con acentos ("BENJAMÍN"), asi que
+     sin normalizar escribir "benjamin" no encuentra nada. */
+  const visibles = useMemo(() => {
+    const q = normalizarTexto(busqueda);
+    if (!q) return pacientesDelProf;
+    return pacientesDelProf.filter((p) => normalizarTexto(nombrePaciente(p)).includes(q));
+  }, [pacientesDelProf, busqueda]);
+
   function togglePaciente(id) {
     setPacientesElegidos((prev) => {
       const next = new Set(prev);
@@ -417,9 +433,27 @@ function PasoModoPacientes({
         <>
           <p className="cp-cr-paso__hint">
             Seleccioná los pacientes ({pacientesElegidos.size} elegido{pacientesElegidos.size === 1 ? '' : 's'})
+            {busqueda.trim() && (
+              <span className="cp-cr-paso__hint-filtro">
+                {' · '}{visibles.length} de {pacientesDelProf.length} en pantalla
+              </span>
+            )}
           </p>
+          <input
+            className="cp-input cp-cr-buscar"
+            type="text"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar paciente…"
+            aria-label="Buscar paciente"
+          />
           <div className="cp-cr-pac-lista">
-            {pacientesDelProf.map((p) => {
+            {/* Filtrar solo esconde: lo que ya estaba tildado sigue contando
+                aunque no se vea, que es lo que deja ir buscando de a uno. */}
+            {visibles.length === 0 && (
+              <p className="cp-cr-pac-vacio">Ningún paciente coincide con «{busqueda.trim()}».</p>
+            )}
+            {visibles.map((p) => {
               const sel = pacientesElegidos.has(p.id);
               return (
                 <label key={p.id} className={`cp-cr-pac-item ${sel ? 'cp-cr-pac-item--sel' : ''}`}>
@@ -436,7 +470,7 @@ function PasoModoPacientes({
             })}
           </div>
           <div className="cp-modal__actions">
-            <Button type="button" variant="ghost" onClick={() => onElegirModo(null)}>
+            <Button type="button" variant="ghost" onClick={() => { setBusqueda(''); onElegirModo(null); }}>
               Volver
             </Button>
             <Button

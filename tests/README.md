@@ -55,6 +55,7 @@ Sale con código 1 si algo falla, así que sirve para un pre-push hook.
 34. Lecturas de Firestore — Pagos escucha cada colección una sola vez, aunque se cambie de pestaña
 35. Registrar ingreso — mismo formulario que el gasto, suma en el libro y en la billetera
 36. Densidad de Movimientos — Normal por defecto, Compacta y Muy compacta legibles y recordadas
+37. Buscador de la carga rápida — filtra sin perder lo seleccionado
 
 ## Límite conocido
 
