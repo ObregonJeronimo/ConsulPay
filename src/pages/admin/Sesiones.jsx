@@ -2399,12 +2399,41 @@ function SelectorMesPagarMes({ mes, setMes }) {
 
 /* ============================================================
    Modal: Liquidar masivo — cargar montos de obras sociales
-   Seleccioná profesional + mes, aparecen las sesiones
-   pendiente_monto para liquidar una por una con su monto.
+   ----------------------------------------------------------------
+   Lista las sesiones del mes que todavia no tienen monto. Son siempre de
+   obra social (diferidas): las de pago inmediato nacen con monto y nunca
+   llegan aca.
+
+   La obra social paga lo mismo a todos los pacientes que tienen la misma
+   cantidad de sesiones, asi que la lista se agrupa por obra social y
+   cantidad, de todas las profesionales juntas. El monto que se escribe en
+   el encabezado de un grupo se copia a todos sus pacientes; cada fila
+   sigue editable para las excepciones, y vaciarla la deja afuera.
+
+   Profesional, obra social y cantidad solo filtran lo que se ve. Se
+   liquida todo lo que tiene monto, este a la vista o no, y el boton lo
+   avisa para que no haya sorpresas.
    ============================================================ */
+const TODAS = 'todas';
+
+function claveGrupoLiquidar(s) {
+  return `${s.metodoPagoId || s.metodoPagoNombre || '?'}|${getCantidadSesiones(s)}`;
+}
+
+/* El monto que comparten todas las filas del grupo, o '' si alguna esta
+   vacia o tiene otro. Es lo que muestra el encabezado: asi no hace falta
+   guardar el monto del grupo aparte y nunca dice algo distinto de las
+   filas que tiene abajo. */
+function montoComun(sesiones, montos) {
+  const primero = montos[sesiones[0]?.id] || '';
+  return sesiones.every((s) => (montos[s.id] || '') === primero) ? primero : '';
+}
+
 export function LiquidarMasivoModal({ consultorioId, profesionales, mapaPacientes, mapaMetodos, uid, onClose }) {
   const overlayProps = useOverlayClose(onClose);
-  const [profUid, setProfUid] = useState('');
+  const [profUid, setProfUid] = useState(TODAS);
+  const [metodoId, setMetodoId] = useState(TODAS);
+  const [cantidad, setCantidad] = useState(TODAS);
   const [mes, setMes] = useState(() => inicioDeMes(new Date()));
   const [sesiones, setSesiones] = useState([]);
   const [loadingSes, setLoadingSes] = useState(false);
@@ -2412,36 +2441,112 @@ export function LiquidarMasivoModal({ consultorioId, profesionales, mapaPaciente
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(null);
 
+  // Una sola suscripcion al mes, sin importar la profesional elegida: el
+  // filtro de profesional es de lo que se ve, no de lo que se lee.
   useEffect(() => {
-    if (!profUid || !consultorioId) { setSesiones([]); return; }
+    if (!consultorioId) { setSesiones([]); return undefined; }
     setLoadingSes(true);
-    const desde = inicioDeMes(mes);
-    const hasta = finDeMes(mes);
     const unsub = suscribirSesionesConsultorio(
       consultorioId,
       (data) => {
-        const pendientes = data.filter(
-          (s) => s.profesionalUid === profUid && s.estadoPago === ESTADOS_PAGO_SESION.PENDIENTE_MONTO,
-        );
-        setSesiones(pendientes);
+        setSesiones(data.filter((s) => s.estadoPago === ESTADOS_PAGO_SESION.PENDIENTE_MONTO));
         setLoadingSes(false);
       },
-      { desde, hasta },
+      { desde: inicioDeMes(mes), hasta: finDeMes(mes) },
     );
     return unsub;
-  }, [consultorioId, profUid, mes]);
+  }, [consultorioId, mes]);
+
+  // Los montos son del mes que se esta mirando: al cambiarlo se empieza de cero.
+  function cambiarMes(valor) {
+    setMes(valor);
+    setMontos({});
+  }
+
+  const mapaProfs = useMemo(
+    () => Object.fromEntries(profesionales.map((p) => [p.uid, p])),
+    [profesionales],
+  );
+  const nombreProf = (s) => {
+    const p = mapaProfs[s.profesionalUid];
+    return p ? (p.displayName || p.email) : (s.profesionalNombre || 'Profesional');
+  };
+
+  const deLaProfesional = useMemo(
+    () => (profUid === TODAS ? sesiones : sesiones.filter((s) => s.profesionalUid === profUid)),
+    [sesiones, profUid],
+  );
+
+  // Las obras sociales que tienen algo pendiente con la profesional elegida.
+  const obrasSociales = useMemo(() => {
+    const m = new Map();
+    for (const s of deLaProfesional) {
+      const id = s.metodoPagoId || s.metodoPagoNombre || '?';
+      const prev = m.get(id);
+      m.set(id, { id, nombre: prev?.nombre ?? nombreMetodoDeSesion(s, mapaMetodos), cant: (prev?.cant ?? 0) + 1 });
+    }
+    return [...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  }, [deLaProfesional, mapaMetodos]);
+
+  const visibles = useMemo(
+    () => (metodoId === TODAS
+      ? deLaProfesional
+      : deLaProfesional.filter((s) => (s.metodoPagoId || s.metodoPagoNombre || '?') === metodoId)),
+    [deLaProfesional, metodoId],
+  );
+
+  const cantidades = useMemo(() => {
+    const m = new Map();
+    for (const s of visibles) {
+      const c = getCantidadSesiones(s);
+      m.set(c, (m.get(c) || 0) + 1);
+    }
+    return [...m.entries()].sort((a, b) => a[0] - b[0]);
+  }, [visibles]);
+
+  // Si la cantidad elegida no existe con los otros filtros, se muestran todas.
+  const cantidadEf = cantidades.some(([c]) => c === cantidad) ? cantidad : TODAS;
+
+  const grupos = useMemo(() => {
+    const enVista = cantidadEf === TODAS
+      ? visibles
+      : visibles.filter((s) => getCantidadSesiones(s) === cantidadEf);
+    const m = new Map();
+    for (const s of enVista) {
+      const k = claveGrupoLiquidar(s);
+      if (!m.has(k)) {
+        m.set(k, { clave: k, metodo: nombreMetodoDeSesion(s, mapaMetodos), cantidad: getCantidadSesiones(s), sesiones: [] });
+      }
+      m.get(k).sesiones.push(s);
+    }
+    /* Alfabetico por paciente dentro de cada grupo: con 50 pacientes de
+       APROSS no hay otra forma de encontrar uno. */
+    const porNombre = (a, b) => nombreDePaciente(mapaPacientes[a.pacienteId], a.pacienteNombre || a.pacienteId)
+      .localeCompare(nombreDePaciente(mapaPacientes[b.pacienteId], b.pacienteNombre || b.pacienteId), 'es', { sensitivity: 'base' });
+    return [...m.values()]
+      .map((g) => ({ ...g, sesiones: g.sesiones.sort(porNombre) }))
+      .sort((a, b) => a.metodo.localeCompare(b.metodo, 'es') || a.cantidad - b.cantidad);
+  }, [visibles, cantidadEf, mapaPacientes, mapaMetodos]);
+
+  function aplicarAlGrupo(grupo, valor) {
+    setMontos((prev) => {
+      const nuevo = { ...prev };
+      for (const s of grupo.sesiones) nuevo[s.id] = valor;
+      return nuevo;
+    });
+  }
+
+  const conMonto = sesiones.filter((s) => Number(montos[s.id]) > 0);
+  const totalALiquidar = conMonto.reduce((acc, s) => acc + Number(montos[s.id]), 0);
+  const idsEnVista = new Set(grupos.flatMap((g) => g.sesiones.map((s) => s.id)));
+  const ocultas = conMonto.filter((s) => !idsEnVista.has(s.id)).length;
 
   async function handleGuardar() {
-    const aLiquidar = sesiones.filter((s) => {
-      const v = Number(montos[s.id]);
-      return v > 0;
-    });
-    if (!aLiquidar.length) return;
-
+    if (!conMonto.length) return;
     setSubmitting(true);
     let ok = 0;
     const errores = [];
-    await Promise.all(aLiquidar.map(async (s) => {
+    await Promise.all(conMonto.map(async (s) => {
       try {
         await liquidarMontoSesion(s.id, Number(montos[s.id]), uid);
         ok++;
@@ -2453,23 +2558,14 @@ export function LiquidarMasivoModal({ consultorioId, profesionales, mapaPaciente
     setDone({ ok, errores });
   }
 
-  /* Alfabetico por paciente: la lista venia en el orden crudo de Firestore y
-     con 16 pacientes no habia forma de encontrar uno. Se ordena en el render
-     y no en el efecto para no atar la suscripcion al mapa de pacientes. */
-  const sesionesOrdenadas = useMemo(() => [...sesiones].sort(
-    (a, b) => nombreDePaciente(mapaPacientes[a.pacienteId], a.pacienteId)
-      .localeCompare(nombreDePaciente(mapaPacientes[b.pacienteId], b.pacienteId), 'es', { sensitivity: 'base' }),
-  ), [sesiones, mapaPacientes]);
-
-  const hayMontosCompletos = sesiones.some((s) => Number(montos[s.id]) > 0);
-
   return (
     <div className="cp-modal-overlay" {...overlayProps}>
       <div className="cp-modal cp-modal--wide" onClick={(e) => e.stopPropagation()}>
         <button className="cp-modal__close" onClick={onClose} aria-label="Cerrar">×</button>
         <h2 className="cp-modal__title">Liquidar sesiones de obra social</h2>
         <p className="cp-modal__sub">
-          Cargá el monto de las sesiones que todavía no tienen valor. Podés liquidar las que tengas y dejar el resto para después.
+          Cargá el monto de las sesiones que todavía no tienen valor. El monto de un grupo se copia
+          a todos sus pacientes; podés cambiar o vaciar cualquiera antes de liquidar.
         </p>
 
         {done ? (
@@ -2489,28 +2585,49 @@ export function LiquidarMasivoModal({ consultorioId, profesionales, mapaPaciente
           </div>
         ) : (
           <div className="cp-modal__form">
-            {/* Filtros */}
             <div className="cp-pagar-mes__filtros">
               <div style={{ flex: 1 }}>
                 <label className="cp-field__label" style={{ display: 'block', marginBottom: 6 }}>Profesional</label>
                 <select className="cp-select" value={profUid} onChange={(e) => setProfUid(e.target.value)}>
-                  <option value="">Elegir profesional…</option>
+                  <option value={TODAS}>Todas las profesionales</option>
                   {profesionales.map((p) => (
                     <option key={p.uid} value={p.uid}>{p.displayName || p.email}</option>
                   ))}
                 </select>
               </div>
+              <div style={{ flex: 1 }}>
+                <label className="cp-field__label" style={{ display: 'block', marginBottom: 6 }}>Obra social</label>
+                <select className="cp-select" value={metodoId} onChange={(e) => setMetodoId(e.target.value)}>
+                  <option value={TODAS}>Todas las obras sociales</option>
+                  {obrasSociales.map((o) => (
+                    <option key={o.id} value={o.id}>{o.nombre} ({o.cant})</option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <label className="cp-field__label" style={{ display: 'block', marginBottom: 6 }}>Mes</label>
-                <SelectorMesPagarMes mes={mes} setMes={setMes} />
+                <SelectorMesPagarMes mes={mes} setMes={cambiarMes} />
               </div>
             </div>
 
-            {!profUid ? (
-              <p style={{ color: 'var(--cp-text-faint)', fontSize: 13.5, textAlign: 'center', padding: '20px 0' }}>
-                Elegí un profesional
-              </p>
-            ) : loadingSes ? (
+            {!loadingSes && cantidades.length > 1 && (
+              <div className="cp-liquidar-masivo__cantidades" role="group" aria-label="Cantidad de sesiones">
+                {[[TODAS, visibles.length], ...cantidades].map(([c, n]) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`cp-liquidar-masivo__chip ${cantidadEf === c ? 'cp-liquidar-masivo__chip--on' : ''}`}
+                    aria-pressed={cantidadEf === c}
+                    onClick={() => setCantidad(c)}
+                  >
+                    {c === TODAS ? 'Todas' : `${c} ${c === 1 ? 'sesión' : 'sesiones'}`}
+                    <span className="cp-liquidar-masivo__chip-cant">{n}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {loadingSes ? (
               <div style={{ display: 'flex', justifyContent: 'center', padding: 24 }}>
                 <Spinner size={20} />
               </div>
@@ -2518,48 +2635,96 @@ export function LiquidarMasivoModal({ consultorioId, profesionales, mapaPaciente
               <p style={{ color: 'var(--cp-text-muted)', fontSize: 13.5, textAlign: 'center', padding: '20px 0' }}>
                 No hay sesiones pendientes de liquidar en {nombreDelMes(mes)}
               </p>
+            ) : grupos.length === 0 ? (
+              <p style={{ color: 'var(--cp-text-muted)', fontSize: 13.5, textAlign: 'center', padding: '20px 0' }}>
+                Ninguna sesión pendiente con estos filtros
+              </p>
             ) : (
               <div className="cp-liquidar-masivo__lista">
-                {sesionesOrdenadas.map((s) => {
-                  const pac = mapaPacientes[s.pacienteId];
-                  const nombre = pac ? `${pac.apellido || ''} ${pac.nombre || ''}`.trim() : (s.pacienteNombre || '—');
+                {grupos.map((g) => {
+                  const comun = montoComun(g.sesiones, montos);
+                  const mezclado = !comun && g.sesiones.some((s) => montos[s.id]);
+                  const porSesion = Number(comun) > 0 && g.cantidad > 1 ? Number(comun) / g.cantidad : 0;
                   return (
-                    <div key={s.id} className="cp-liquidar-masivo__row">
-                      <div className="cp-prof-cell" style={{ flex: 1 }}>
-                        <Avatar initials={pac ? `${(pac.apellido||'')[0]}${(pac.nombre||'')[0]}`.toUpperCase() : '?'} size={28} />
-                        <div>
-                          <div style={{ fontSize: 13.5, fontWeight: 500 }}>{nombre}</div>
-                          <div style={{ fontSize: 12, color: 'var(--cp-text-muted)' }}>
-                            {nombreMetodoDeSesion(s, mapaMetodos)}
-                            {s.cantidadSesiones > 1 && ` · ×${s.cantidadSesiones}`}
-                          </div>
+                    <section key={g.clave} className="cp-liquidar-masivo__grupo" data-grupo={g.clave}>
+                      <div className="cp-liquidar-masivo__grupo-head">
+                        <div className="cp-liquidar-masivo__grupo-titulo">
+                          <span className="cp-liquidar-masivo__grupo-nombre">
+                            {metodoId === TODAS && `${g.metodo} · `}
+                            {g.cantidad} {g.cantidad === 1 ? 'sesión' : 'sesiones'}
+                          </span>
+                          <span className="cp-liquidar-masivo__grupo-cant">
+                            {g.sesiones.length} paciente{g.sesiones.length === 1 ? '' : 's'}
+                            {porSesion > 0 && ` · ${formatoARS.format(porSesion)} por sesión`}
+                          </span>
                         </div>
+                        <label className="cp-liquidar-masivo__monto">
+                          <span className="cp-liquidar-masivo__monto-label">Monto por paciente</span>
+                          <span style={{ fontSize: 13, color: 'var(--cp-text-muted)' }}>$</span>
+                          <input
+                            type="number"
+                            className="cp-input"
+                            placeholder={mezclado ? 'Varios' : 'Monto'}
+                            value={comun}
+                            onChange={(e) => aplicarAlGrupo(g, e.target.value)}
+                            min="1"
+                            step="any"
+                            aria-label={`Monto para los ${g.sesiones.length} pacientes de ${g.metodo} con ${g.cantidad} sesiones`}
+                            onKeyDown={(e) => [',', 'e', 'E'].includes(e.key) && e.preventDefault()}
+                          />
+                        </label>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontSize: 13, color: 'var(--cp-text-muted)' }}>$</span>
-                        <input
-                          type="number"
-                          className="cp-input"
-                          placeholder="Monto"
-                          value={montos[s.id] || ''}
-                          onChange={(e) => setMontos((prev) => ({ ...prev, [s.id]: e.target.value }))}
-                          min="1"
-                          step="any"
-                          style={{ width: 110, textAlign: 'right' }}
-                          onKeyDown={(e) => [',', 'e', 'E'].includes(e.key) && e.preventDefault()}
-                        />
-                      </div>
-                    </div>
+                      {g.sesiones.map((s) => {
+                        const pac = mapaPacientes[s.pacienteId];
+                        const nombre = pac ? `${pac.apellido || ''} ${pac.nombre || ''}`.trim() : (s.pacienteNombre || '—');
+                        return (
+                          <div key={s.id} className="cp-liquidar-masivo__row">
+                            <div className="cp-prof-cell" style={{ flex: 1, minWidth: 0 }}>
+                              <Avatar initials={pac ? `${(pac.apellido || '')[0] || ''}${(pac.nombre || '')[0] || ''}`.toUpperCase() : '?'} size={28} />
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: 13.5, fontWeight: 500 }}>{nombre}</div>
+                                {profUid === TODAS && (
+                                  <div style={{ fontSize: 12, color: 'var(--cp-text-muted)' }}>{nombreProf(s)}</div>
+                                )}
+                              </div>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <span style={{ fontSize: 13, color: 'var(--cp-text-muted)' }}>$</span>
+                              <input
+                                type="number"
+                                className="cp-input"
+                                placeholder="Monto"
+                                value={montos[s.id] || ''}
+                                onChange={(e) => setMontos((prev) => ({ ...prev, [s.id]: e.target.value }))}
+                                min="1"
+                                step="any"
+                                style={{ width: 110, textAlign: 'right' }}
+                                onKeyDown={(e) => [',', 'e', 'E'].includes(e.key) && e.preventDefault()}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </section>
                   );
                 })}
               </div>
             )}
 
+            {ocultas > 0 && (
+              <p className="cp-liquidar-masivo__aviso">
+                Incluye {ocultas} paciente{ocultas === 1 ? '' : 's'} con monto que no
+                {ocultas === 1 ? ' se ve' : ' se ven'} con los filtros actuales.
+              </p>
+            )}
+
             <div className="cp-modal__actions">
               <Button type="button" variant="ghost" onClick={onClose} disabled={submitting}>Cancelar</Button>
-              {hayMontosCompletos && (
+              {conMonto.length > 0 && (
                 <Button type="button" variant="primary" onClick={handleGuardar} disabled={submitting}>
-                  {submitting ? <><Spinner size={14} /> Guardando…</> : `Liquidar ${sesiones.filter((s) => Number(montos[s.id]) > 0).length} paciente${sesiones.filter((s) => Number(montos[s.id]) > 0).length === 1 ? '' : 's'}`}
+                  {submitting
+                    ? <><Spinner size={14} /> Guardando…</>
+                    : `Liquidar ${conMonto.length} paciente${conMonto.length === 1 ? '' : 's'} · ${formatoARS.format(totalALiquidar)}`}
                 </Button>
               )}
             </div>

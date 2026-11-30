@@ -900,7 +900,7 @@
   border: 1px solid var(--cp-border);
   border-radius: var(--cp-radius-md);
   overflow: hidden;
-  max-height: 320px;
+  max-height: min(52vh, 460px);
   overflow-y: auto;
 }
 
@@ -914,6 +914,116 @@
 
 .cp-liquidar-masivo__row:last-child {
   border-bottom: none;
+}
+
+/* Chips de cantidad de sesiones: "Todas", "4 sesiones", "8 sesiones"... */
+.cp-liquidar-masivo__cantidades {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 14px 0 10px;
+}
+
+.cp-liquidar-masivo__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--cp-border);
+  border-radius: var(--cp-radius-pill);
+  background: var(--cp-surface);
+  color: var(--cp-text-muted);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cp-liquidar-masivo__chip:hover { color: var(--cp-text); border-color: var(--cp-border-strong); }
+.cp-liquidar-masivo__chip:focus-visible { outline: none; box-shadow: var(--cp-shadow-focus); }
+.cp-liquidar-masivo__chip--on {
+  border-color: var(--cp-accent);
+  background: var(--cp-accent-bg);
+  color: var(--cp-text);
+}
+
+.cp-liquidar-masivo__chip-cant {
+  font-weight: 500;
+  color: var(--cp-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Un grupo = misma obra social y misma cantidad de sesiones. El
+   encabezado queda pegado arriba mientras se scrollea su lista, para no
+   perder de vista a que grupo se le esta poniendo el monto. */
+.cp-liquidar-masivo__grupo-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--cp-surface-sunken);
+  border-bottom: 1px solid var(--cp-border);
+}
+
+.cp-liquidar-masivo__grupo + .cp-liquidar-masivo__grupo .cp-liquidar-masivo__grupo-head {
+  border-top: 1px solid var(--cp-border);
+}
+
+.cp-liquidar-masivo__grupo .cp-liquidar-masivo__row:last-child { border-bottom: none; }
+
+.cp-liquidar-masivo__grupo-titulo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.cp-liquidar-masivo__grupo-nombre {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--cp-text);
+}
+
+.cp-liquidar-masivo__grupo-cant {
+  font-size: 12px;
+  color: var(--cp-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-liquidar-masivo__monto {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.cp-liquidar-masivo__monto-label {
+  font-size: 12px;
+  color: var(--cp-text-muted);
+}
+
+.cp-liquidar-masivo__monto .cp-input {
+  width: 110px;
+  text-align: right;
+  font-weight: 600;
+}
+
+.cp-liquidar-masivo__aviso {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: var(--cp-text-muted);
+}
+
+@media (max-width: 640px) {
+  .cp-liquidar-masivo__grupo-head {
+    flex-wrap: wrap;
+  }
+  .cp-liquidar-masivo__monto-label { display: none; }
 }
 
 /* ============================================================

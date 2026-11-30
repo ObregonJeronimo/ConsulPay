@@ -56,6 +56,7 @@ Sale con código 1 si algo falla, así que sirve para un pre-push hook.
 35. Registrar ingreso — mismo formulario que el gasto, suma en el libro y en la billetera
 36. Densidad de Movimientos — Normal por defecto, Compacta y Muy compacta legibles y recordadas
 37. Buscador de la carga rápida — filtra sin perder lo seleccionado
+38. Liquidar OS en bloque — todas las profesionales, grupos por obra social y cantidad, un monto por grupo
 
 ## Límite conocido
 

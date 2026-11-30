@@ -3220,6 +3220,136 @@ console.log('\n[37] Buscar pacientes en la carga rapida');
     `(${cont.querySelectorAll('.cp-cr-pac-item--sel').length})`);
 }
 
+/* ============ 38. Liquidar obras sociales en bloque ============ */
+console.log('\n[38] Liquidar OS de todas las profesionales, por cantidad de sesiones');
+{
+  const { LiquidarMasivoModal } = await import('../src/pages/admin/Sesiones.jsx');
+
+  const escribirL = (el, texto) => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
+    setter.call(el, texto);
+    el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  };
+  const elegirL = (sel, valor) => {
+    sel.value = valor;
+    sel.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  };
+
+  const hoyL = new Date();
+  const sesL = (id, prof, pac, metodo, cant, estadoPago = 'pendiente_monto') => ({
+    id, consultorioId: 'C1', profesionalUid: prof, pacienteId: pac,
+    metodoPagoId: metodo, metodoPagoNombre: metodo === 'apross' ? 'APROSS 22%' : 'OBRA SOCIAL 24%',
+    metodoPagoTipo: 'diferido', porcentajeConsultorio: metodo === 'apross' ? 22 : 24,
+    cantidadSesiones: cant, estadoPago, fecha: ts(hoyL.toISOString()),
+  });
+  globalThis.__DATA__ = {
+    sesiones: [
+      sesL('s1', 'BE', 'PA1', 'apross', 8),
+      sesL('s2', 'MU', 'PA2', 'apross', 8),
+      sesL('s3', 'MU', 'PA3', 'apross', 4),
+      sesL('s4', 'BE', 'PA4', 'os', 8),
+      sesL('s5', 'BE', 'PA5', 'apross', 8, 'pagado'),   // ya tiene monto: no aparece
+      sesL('s6', 'MU', 'PA6', 'apross', 8),
+    ],
+  };
+  const pacL = (id, apellido, nombre) => ({ id, apellido, nombre, consultorioId: 'C1' });
+  const mapaPacientesL = Object.fromEntries([
+    pacL('PA1', 'Abreu', 'Thiago'), pacL('PA2', 'Centurion', 'Ambar'), pacL('PA3', 'Sosa', 'Luca'),
+    pacL('PA4', 'Cabrales', 'Emilia'), pacL('PA5', 'Pagado', 'Ya'), pacL('PA6', 'Villagra', 'Roque'),
+  ].map((p) => [p.id, p]));
+  const mapaMetodosL = {
+    apross: { id: 'apross', nombre: 'APROSS 22%', tipo: 'diferido' },
+    os: { id: 'os', nombre: 'OBRA SOCIAL 24%', tipo: 'diferido' },
+  };
+  globalThis.__ESCRITOS__ = {};
+
+  const { cont, root } = await montar(LiquidarMasivoModal, {
+    consultorioId: 'C1',
+    profesionales: [{ uid: 'BE', displayName: 'Belen' }, { uid: 'MU', displayName: 'Muriel' }],
+    mapaPacientes: mapaPacientesL, mapaMetodos: mapaMetodosL, uid: 'A', onClose: () => {},
+  });
+
+  const [selProf, selOS] = [...cont.querySelectorAll('select.cp-select')];
+  const grupos = () => [...cont.querySelectorAll('.cp-liquidar-masivo__grupo')].map((g) => ({
+    el: g,
+    titulo: g.querySelector('.cp-liquidar-masivo__grupo-nombre').textContent.trim(),
+    filas: g.querySelectorAll('.cp-liquidar-masivo__row').length,
+  }));
+  const chips = () => [...cont.querySelectorAll('.cp-liquidar-masivo__chip')].map((c) => c.textContent.trim());
+  const chip = (txt) => [...cont.querySelectorAll('.cp-liquidar-masivo__chip')].find((c) => c.textContent.trim().startsWith(txt));
+  const botonLiquidar = () => [...cont.querySelectorAll('.cp-modal__actions button')].find((b) => b.textContent.startsWith('Liquidar'));
+  const inputGrupo = (g) => g.el.querySelector('.cp-liquidar-masivo__monto input');
+  const inputsFilas = (g) => [...g.el.querySelectorAll('.cp-liquidar-masivo__row input')];
+
+  chequeo('arranca con todas las profesionales', selProf.value === 'todas');
+  chequeo('arranca con todas las obras sociales', selOS.value === 'todas');
+  chequeo('solo lista lo que no tiene monto',
+    grupos().reduce((a, g) => a + g.filas, 0) === 5, `(${grupos().map((g) => g.filas)})`);
+  chequeo('agrupa por obra social y cantidad',
+    grupos().map((g) => g.titulo).join('|') === 'APROSS 22% · 4 sesiones|APROSS 22% · 8 sesiones|OBRA SOCIAL 24% · 8 sesiones',
+    `(${grupos().map((g) => g.titulo)})`);
+  chequeo('junta pacientes de distintas profesionales en el mismo grupo',
+    grupos()[1].filas === 3 && /Belen/.test(grupos()[1].el.textContent) && /Muriel/.test(grupos()[1].el.textContent));
+  chequeo('ofrece filtrar por cantidad, con cuantos hay de cada una',
+    chips().join('|') === 'Todas5|4 sesiones1|8 sesiones4', `(${chips()})`);
+  chequeo('la obra social se puede elegir',
+    [...selOS.options].map((o) => o.textContent).join('|') === 'Todas las obras sociales|APROSS 22% (4)|OBRA SOCIAL 24% (1)',
+    `(${[...selOS.options].map((o) => o.textContent)})`);
+  chequeo('sin montos no hay boton de liquidar', !botonLiquidar());
+
+  // APROSS con 8 sesiones: un monto para todos.
+  await act(async () => { elegirL(selOS, 'apross'); });
+  await act(async () => { clic(chip('8 sesiones')); });
+  chequeo('filtrado queda un solo grupo, sin repetir la obra social',
+    grupos().length === 1 && grupos()[0].titulo === '8 sesiones', `(${grupos().map((g) => g.titulo)})`);
+  await act(async () => { escribirL(inputGrupo(grupos()[0]), '80000'); });
+  chequeo('el monto del grupo se copia a todos sus pacientes',
+    inputsFilas(grupos()[0]).every((i) => i.value === '80000'), `(${inputsFilas(grupos()[0]).map((i) => i.value)})`);
+  chequeo('dice cuanto da por sesion',
+    /10\.000 por sesión/.test(grupos()[0].el.querySelector('.cp-liquidar-masivo__grupo-cant').textContent));
+  chequeo('el boton dice cuantos y cuanto suma',
+    /^Liquidar 3 pacientes · \$\s?240\.000$/.test(botonLiquidar()?.textContent || ''), `(${botonLiquidar()?.textContent})`);
+
+  // Una excepcion: vaciar una fila la deja afuera.
+  await act(async () => { escribirL(inputsFilas(grupos()[0])[2], ''); });
+  chequeo('vaciar una fila la saca de la liquidacion',
+    /^Liquidar 2 pacientes/.test(botonLiquidar()?.textContent || ''), `(${botonLiquidar()?.textContent})`);
+  chequeo('con filas distintas el grupo no inventa un monto',
+    inputGrupo(grupos()[0]).value === '' && inputGrupo(grupos()[0]).placeholder === 'Varios');
+  await act(async () => { escribirL(inputsFilas(grupos()[0])[2], '80000'); });
+
+  // El de 4 sesiones, con lo de 8 ya cargado pero fuera de la vista.
+  await act(async () => { clic(chip('4 sesiones')); });
+  await act(async () => { escribirL(inputGrupo(grupos()[0]), '40000'); });
+  chequeo('avisa que hay montos que no se ven con el filtro',
+    /Incluye 3 pacientes con monto que no se ven/.test(cont.querySelector('.cp-liquidar-masivo__aviso')?.textContent || ''),
+    `(${cont.querySelector('.cp-liquidar-masivo__aviso')?.textContent})`);
+
+  // Filtrar por profesional: sin el nombre en cada fila, que ya se sabe.
+  await act(async () => { elegirL(selOS, 'todas'); });
+  await act(async () => { clic(chip('Todas')); });
+  await act(async () => { elegirL(selProf, 'BE'); });
+  chequeo('con una profesional muestra solo las suyas',
+    grupos().reduce((a, g) => a + g.filas, 0) === 2 && !/Muriel/.test(cont.querySelector('.cp-liquidar-masivo__lista').textContent));
+
+  await act(async () => { clic(botonLiquidar()); });
+  const escritosL = globalThis.__ESCRITOS__['sesiones:update'] || [];
+  const porId = Object.fromEntries(escritosL.map((e) => [e.id, e]));
+  chequeo('liquida los cuatro con monto, de las dos profesionales',
+    escritosL.length === 4 && ['s1', 's2', 's3', 's6'].every((id) => porId[id]), `(${escritosL.map((e) => e.id)})`);
+  chequeo('cada uno con el monto de su grupo',
+    porId.s1?.valorTotal === 80000 && porId.s3?.valorTotal === 40000);
+  chequeo('el reparto usa el porcentaje de la sesion',
+    porId.s1?.montoConsultorio === 17600 && porId.s1?.montoProfesional === 62400,
+    `(${porId.s1?.montoConsultorio} / ${porId.s1?.montoProfesional})`);
+  chequeo('la que no tenia monto no se toca', !porId.s4 && !porId.s5);
+  chequeo('quedan como debidas', escritosL.every((e) => e.estadoPago === 'debido'));
+  chequeo('termina diciendo cuantos liquido', /4 pacientes liquidados/.test(cont.textContent));
+
+  globalThis.__ESCRITOS__ = null;
+  await act(async () => { root.unmount(); });
+}
+
 console.log(`\n${'='.repeat(52)}`);
 console.log(`${ok} chequeos OK, ${fallos.length} fallas`);
 if (fallos.length) { console.log('FALLAN:'); fallos.forEach((f) => console.log('  - ' + f)); }
