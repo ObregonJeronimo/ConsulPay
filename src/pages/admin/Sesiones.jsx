@@ -2445,6 +2445,12 @@ export function LiquidarMasivoModal({ consultorioId, profesionales, mapaPaciente
   const [sesiones, setSesiones] = useState([]);
   const [loadingSes, setLoadingSes] = useState(false);
   const [montos, setMontos] = useState({}); // sesionId → string
+  /* Profesionales que no entran en "Todas" en esta carga: las que la obra
+     social les liquida con otros montos. Es la excepcion, asi que el panel
+     arranca cerrado. Elegirlas una por una en el select las sigue mostrando,
+     para poder cargarles sus montos aparte. */
+  const [excluidas, setExcluidas] = useState([]);
+  const [verExcluir, setVerExcluir] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(null);
 
@@ -2479,9 +2485,36 @@ export function LiquidarMasivoModal({ consultorioId, profesionales, mapaPaciente
     return p ? (p.displayName || p.email) : (s.profesionalNombre || 'Profesional');
   };
 
+  // Las que tienen algo pendiente en el mes, para elegir cuales excluir.
+  const profsConPendientes = useMemo(() => {
+    const m = new Map();
+    for (const s of sesiones) {
+      const prev = m.get(s.profesionalUid);
+      const p = mapaProfs[s.profesionalUid];
+      const nombre = prev?.nombre ?? (p ? (p.displayName || p.email) : (s.profesionalNombre || 'Profesional'));
+      m.set(s.profesionalUid, { uid: s.profesionalUid, nombre, cant: (prev?.cant ?? 0) + 1 });
+    }
+    return [...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
+  }, [sesiones, mapaProfs]);
+
+  /* Excluirla tambien borra lo que ya tenia cargado: si el monto de un
+     grupo le llego antes de excluirla, es justo el que no le corresponde. */
+  function alternarExcluida(uidProf) {
+    if (!excluidas.includes(uidProf)) {
+      setMontos((prev) => {
+        const nuevo = { ...prev };
+        for (const s of sesiones) if (s.profesionalUid === uidProf) delete nuevo[s.id];
+        return nuevo;
+      });
+    }
+    setExcluidas((prev) => (prev.includes(uidProf) ? prev.filter((u) => u !== uidProf) : [...prev, uidProf]));
+  }
+
   const deLaProfesional = useMemo(
-    () => (profUid === TODAS ? sesiones : sesiones.filter((s) => s.profesionalUid === profUid)),
-    [sesiones, profUid],
+    () => (profUid === TODAS
+      ? sesiones.filter((s) => !excluidas.includes(s.profesionalUid))
+      : sesiones.filter((s) => s.profesionalUid === profUid)),
+    [sesiones, profUid, excluidas],
   );
 
   // Las obras sociales que tienen algo pendiente con la profesional elegida.
@@ -2621,6 +2654,46 @@ export function LiquidarMasivoModal({ consultorioId, profesionales, mapaPaciente
                 <SelectorMesPagarMes mes={mes} setMes={cambiarMes} />
               </div>
             </div>
+
+            {profUid === TODAS && profsConPendientes.length > 1 && (
+              <div className="cp-liquidar-masivo__excluir">
+                <div className="cp-liquidar-masivo__excluir-barra">
+                  <button
+                    type="button"
+                    className="cp-liquidar-masivo__excluir-btn"
+                    onClick={() => setVerExcluir((v) => !v)}
+                    aria-expanded={verExcluir}
+                  >
+                    Excluir profesionales {verExcluir ? '▴' : '▾'}
+                  </button>
+                  {excluidas.length > 0 && (
+                    <span className="cp-liquidar-masivo__excluir-resumen">
+                      Sin {profsConPendientes.filter((p) => excluidas.includes(p.uid)).map((p) => p.nombre).join(', ')}
+                    </span>
+                  )}
+                </div>
+                {verExcluir && (
+                  <div className="cp-liquidar-masivo__excluir-lista" role="group" aria-label="Profesionales excluidas de esta carga">
+                    {profsConPendientes.map((p) => {
+                      const fuera = excluidas.includes(p.uid);
+                      return (
+                        <button
+                          key={p.uid}
+                          type="button"
+                          className={`cp-liquidar-masivo__chip ${fuera ? 'cp-liquidar-masivo__chip--fuera' : ''}`}
+                          aria-pressed={fuera}
+                          title={fuera ? 'Volver a incluirla' : 'Excluirla de esta carga'}
+                          onClick={() => alternarExcluida(p.uid)}
+                        >
+                          {p.nombre}
+                          <span className="cp-liquidar-masivo__chip-cant">{p.cant}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             {!loadingSes && cantidades.length > 1 && (
               <div className="cp-liquidar-masivo__cantidades" role="group" aria-label="Cantidad de sesiones">

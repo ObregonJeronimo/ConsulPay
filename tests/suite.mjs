@@ -3401,6 +3401,63 @@ console.log('\n[38] Liquidar OS de todas las profesionales, por cantidad de sesi
   chequeo('cerrar sin liquidar cierra', cerrado === 2);
 
   await act(async () => { m2.root.unmount(); });
+
+  /* ---- Excluir profesionales de "Todas" en esta carga ---- */
+  globalThis.__ESCRITOS__ = {};
+  const m3 = await montar(LiquidarMasivoModal, {
+    consultorioId: 'C1',
+    profesionales: [{ uid: 'BE', displayName: 'Belen' }, { uid: 'MU', displayName: 'Muriel' }],
+    mapaPacientes: mapaPacientesL, mapaMetodos: mapaMetodosL, uid: 'A', onClose: () => {},
+  });
+  const c3 = m3.cont;
+  const [selProf3] = [...c3.querySelectorAll('select.cp-select')];
+  const btnExcluir = () => c3.querySelector('.cp-liquidar-masivo__excluir-btn');
+  const grupo3 = (titulo) => [...c3.querySelectorAll('.cp-liquidar-masivo__grupo')]
+    .find((g) => g.querySelector('.cp-liquidar-masivo__grupo-nombre').textContent.trim() === titulo);
+  const filas3 = () => c3.querySelectorAll('.cp-liquidar-masivo__lista .cp-liquidar-masivo__row').length;
+  const liquidar3 = () => [...c3.querySelectorAll('.cp-modal__actions button')].find((b) => b.textContent.startsWith('Liquidar'));
+
+  chequeo('con todas, se ofrece excluir profesionales', !!btnExcluir());
+  chequeo('es la excepcion: arranca cerrado', !c3.querySelector('.cp-liquidar-masivo__excluir-lista'));
+
+  await act(async () => {
+    escribirL(grupo3('APROSS 22% · 8 sesiones').querySelector('.cp-liquidar-masivo__monto input'), '80000');
+  });
+  await act(async () => { clic(btnExcluir()); });
+  const chipMuriel = [...c3.querySelectorAll('.cp-liquidar-masivo__excluir-lista button')]
+    .find((b) => b.textContent.startsWith('Muriel'));
+  chequeo('lista a las que tienen pendientes, con cuantas',
+    [...c3.querySelectorAll('.cp-liquidar-masivo__excluir-lista button')].map((b) => b.textContent).join('|') === 'Belen2|Muriel3',
+    `(${[...c3.querySelectorAll('.cp-liquidar-masivo__excluir-lista button')].map((b) => b.textContent)})`);
+  await act(async () => { clic(chipMuriel); });
+  chequeo('la excluida sale de la lista', filas3() === 2 && !/Muriel/.test(c3.querySelector('.cp-liquidar-masivo__lista').textContent),
+    `(${filas3()})`);
+  chequeo('queda marcada', chipMuriel.getAttribute('aria-pressed') === 'true');
+  chequeo('y se ve aunque se cierre el panel',
+    /Sin Muriel/.test(c3.querySelector('.cp-liquidar-masivo__excluir-resumen')?.textContent || ''));
+  chequeo('el monto que le habia llegado del grupo se borra',
+    /^Liquidar 1 paciente ·/.test(liquidar3()?.textContent || '') && !c3.querySelector('.cp-liquidar-masivo__aviso'),
+    `(${liquidar3()?.textContent})`);
+
+  // Elegida sola, se le cargan sus montos aparte.
+  await act(async () => { elegirL(selProf3, 'MU'); });
+  chequeo('elegida en el select se ve igual', filas3() === 3 && !btnExcluir(), `(${filas3()})`);
+  await act(async () => {
+    escribirL(grupo3('APROSS 22% · 8 sesiones').querySelector('.cp-liquidar-masivo__monto input'), '90000');
+  });
+  await act(async () => { elegirL(selProf3, 'todas'); });
+  chequeo('al volver a todas sigue excluida', filas3() === 2 && /Sin Muriel/.test(c3.textContent));
+  chequeo('y avisa que sus montos van igual',
+    /Incluye 2 pacientes con monto/.test(c3.querySelector('.cp-liquidar-masivo__aviso')?.textContent || ''));
+
+  await act(async () => { clic(liquidar3()); });
+  const esc3 = Object.fromEntries((globalThis.__ESCRITOS__['sesiones:update'] || []).map((e) => [e.id, e.valorTotal]));
+  chequeo('cada una con su monto: el general y el de la excluida',
+    esc3.s1 === 80000 && esc3.s2 === 90000 && esc3.s6 === 90000 && !esc3.s3 && !esc3.s4,
+    `(${JSON.stringify(esc3)})`);
+
+  globalThis.__ESCRITOS__ = null;
+  await act(async () => { m3.root.unmount(); });
 }
 
 console.log(`\n${'='.repeat(52)}`);
