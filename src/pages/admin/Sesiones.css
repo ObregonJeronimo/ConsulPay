@@ -1013,6 +1013,19 @@
   font-weight: 600;
 }
 
+/* Pregunta antes de cerrar con montos cargados: ocupa el lugar de los
+   botones de siempre, para que no se pueda liquidar ni cerrar sin leerla. */
+.cp-liquidar-masivo__confirmar {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.cp-liquidar-masivo__confirmar-txt {
+  flex: 1 1 220px;
+  font-size: 13px;
+  color: var(--cp-text);
+}
+
 .cp-liquidar-masivo__aviso {
   margin: 10px 0 0;
   font-size: 12.5px;

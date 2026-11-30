@@ -2430,7 +2430,14 @@ function montoComun(sesiones, montos) {
 }
 
 export function LiquidarMasivoModal({ consultorioId, profesionales, mapaPacientes, mapaMetodos, uid, onClose }) {
-  const overlayProps = useOverlayClose(onClose);
+  /* Con un monto por grupo se cargan decenas de pacientes de una: un clic
+     afuera del modal no puede tirar todo eso sin avisar. */
+  const [confirmarCierre, setConfirmarCierre] = useState(false);
+  function intentarCerrar() {
+    if (!done && !submitting && conMonto.length > 0) setConfirmarCierre(true);
+    else onClose();
+  }
+  const overlayProps = useOverlayClose(intentarCerrar);
   const [profUid, setProfUid] = useState(TODAS);
   const [metodoId, setMetodoId] = useState(TODAS);
   const [cantidad, setCantidad] = useState(TODAS);
@@ -2488,11 +2495,16 @@ export function LiquidarMasivoModal({ consultorioId, profesionales, mapaPaciente
     return [...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   }, [deLaProfesional, mapaMetodos]);
 
+  /* Si la obra social elegida no tiene nada con esta profesional o en este
+     mes, se muestran todas: si no, la lista quedaria vacia con el select
+     diciendo "Todas", porque no hay opcion que mostrar. */
+  const metodoIdEf = obrasSociales.some((o) => o.id === metodoId) ? metodoId : TODAS;
+
   const visibles = useMemo(
-    () => (metodoId === TODAS
+    () => (metodoIdEf === TODAS
       ? deLaProfesional
-      : deLaProfesional.filter((s) => (s.metodoPagoId || s.metodoPagoNombre || '?') === metodoId)),
-    [deLaProfesional, metodoId],
+      : deLaProfesional.filter((s) => (s.metodoPagoId || s.metodoPagoNombre || '?') === metodoIdEf)),
+    [deLaProfesional, metodoIdEf],
   );
 
   const cantidades = useMemo(() => {
@@ -2561,7 +2573,7 @@ export function LiquidarMasivoModal({ consultorioId, profesionales, mapaPaciente
   return (
     <div className="cp-modal-overlay" {...overlayProps}>
       <div className="cp-modal cp-modal--wide" onClick={(e) => e.stopPropagation()}>
-        <button className="cp-modal__close" onClick={onClose} aria-label="Cerrar">×</button>
+        <button className="cp-modal__close" onClick={intentarCerrar} aria-label="Cerrar">×</button>
         <h2 className="cp-modal__title">Liquidar sesiones de obra social</h2>
         <p className="cp-modal__sub">
           Cargá el monto de las sesiones que todavía no tienen valor. El monto de un grupo se copia
@@ -2597,7 +2609,7 @@ export function LiquidarMasivoModal({ consultorioId, profesionales, mapaPaciente
               </div>
               <div style={{ flex: 1 }}>
                 <label className="cp-field__label" style={{ display: 'block', marginBottom: 6 }}>Obra social</label>
-                <select className="cp-select" value={metodoId} onChange={(e) => setMetodoId(e.target.value)}>
+                <select className="cp-select" value={metodoIdEf} onChange={(e) => setMetodoId(e.target.value)}>
                   <option value={TODAS}>Todas las obras sociales</option>
                   {obrasSociales.map((o) => (
                     <option key={o.id} value={o.id}>{o.nombre} ({o.cant})</option>
@@ -2650,7 +2662,7 @@ export function LiquidarMasivoModal({ consultorioId, profesionales, mapaPaciente
                       <div className="cp-liquidar-masivo__grupo-head">
                         <div className="cp-liquidar-masivo__grupo-titulo">
                           <span className="cp-liquidar-masivo__grupo-nombre">
-                            {metodoId === TODAS && `${g.metodo} · `}
+                            {metodoIdEf === TODAS && `${g.metodo} · `}
                             {g.cantidad} {g.cantidad === 1 ? 'sesión' : 'sesiones'}
                           </span>
                           <span className="cp-liquidar-masivo__grupo-cant">
@@ -2718,16 +2730,27 @@ export function LiquidarMasivoModal({ consultorioId, profesionales, mapaPaciente
               </p>
             )}
 
-            <div className="cp-modal__actions">
-              <Button type="button" variant="ghost" onClick={onClose} disabled={submitting}>Cancelar</Button>
-              {conMonto.length > 0 && (
-                <Button type="button" variant="primary" onClick={handleGuardar} disabled={submitting}>
-                  {submitting
-                    ? <><Spinner size={14} /> Guardando…</>
-                    : `Liquidar ${conMonto.length} paciente${conMonto.length === 1 ? '' : 's'} · ${formatoARS.format(totalALiquidar)}`}
-                </Button>
-              )}
-            </div>
+            {confirmarCierre ? (
+              <div className="cp-modal__actions cp-liquidar-masivo__confirmar" role="alert">
+                <span className="cp-liquidar-masivo__confirmar-txt">
+                  Tenés {conMonto.length} monto{conMonto.length === 1 ? '' : 's'} cargado{conMonto.length === 1 ? '' : 's'} sin
+                  liquidar. Si cerrás, se pierde{conMonto.length === 1 ? '' : 'n'}.
+                </span>
+                <Button type="button" variant="ghost" onClick={() => setConfirmarCierre(false)}>Seguir cargando</Button>
+                <Button type="button" variant="danger" onClick={onClose}>Cerrar sin liquidar</Button>
+              </div>
+            ) : (
+              <div className="cp-modal__actions">
+                <Button type="button" variant="ghost" onClick={intentarCerrar} disabled={submitting}>Cancelar</Button>
+                {conMonto.length > 0 && (
+                  <Button type="button" variant="primary" onClick={handleGuardar} disabled={submitting}>
+                    {submitting
+                      ? <><Spinner size={14} /> Guardando…</>
+                      : `Liquidar ${conMonto.length} paciente${conMonto.length === 1 ? '' : 's'} · ${formatoARS.format(totalALiquidar)}`}
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

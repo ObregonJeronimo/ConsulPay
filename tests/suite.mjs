@@ -3325,6 +3325,17 @@ console.log('\n[38] Liquidar OS de todas las profesionales, por cantidad de sesi
     /Incluye 3 pacientes con monto que no se ven/.test(cont.querySelector('.cp-liquidar-masivo__aviso')?.textContent || ''),
     `(${cont.querySelector('.cp-liquidar-masivo__aviso')?.textContent})`);
 
+  /* Una obra social que la profesional elegida no tiene: antes la lista
+     quedaba vacia con el select diciendo "Todas". */
+  // Con una sola cantidad no hay chips, y la de 4 elegida antes no aplica.
+  await act(async () => { elegirL(selOS, 'os'); });
+  chequeo('la obra social elegida filtra', grupos().length === 1 && /Cabrales/.test(grupos()[0].el.textContent));
+  await act(async () => { elegirL(selProf, 'MU'); });
+  chequeo('si la profesional no tiene esa obra social, vuelve a todas en vez de quedar vacia',
+    selOS.value === 'todas' && grupos().length > 0 && !cont.textContent.includes('Ninguna sesión pendiente'),
+    `(${selOS.value}, ${grupos().length})`);
+  await act(async () => { elegirL(selProf, 'todas'); });
+
   // Filtrar por profesional: sin el nombre en cada fila, que ya se sabe.
   await act(async () => { elegirL(selOS, 'todas'); });
   await act(async () => { clic(chip('Todas')); });
@@ -3348,6 +3359,48 @@ console.log('\n[38] Liquidar OS de todas las profesionales, por cantidad de sesi
 
   globalThis.__ESCRITOS__ = null;
   await act(async () => { root.unmount(); });
+
+  /* ---- Cerrar con montos cargados: pregunta antes de perderlos ---- */
+  let cerrado = 0;
+  const m2 = await montar(LiquidarMasivoModal, {
+    consultorioId: 'C1',
+    profesionales: [{ uid: 'BE', displayName: 'Belen' }, { uid: 'MU', displayName: 'Muriel' }],
+    mapaPacientes: mapaPacientesL, mapaMetodos: mapaMetodosL, uid: 'A', onClose: () => { cerrado += 1; },
+  });
+  const c2 = m2.cont;
+  const confirmar = () => c2.querySelector('.cp-liquidar-masivo__confirmar');
+  const botonDe = (txt) => [...c2.querySelectorAll('button')].find((b) => b.textContent.trim() === txt);
+  const overlay = c2.querySelector('.cp-modal-overlay');
+  const clicOverlay = () => {
+    overlay.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true }));
+    clic(overlay);
+  };
+
+  // Sin montos, cerrar cierra de una.
+  await act(async () => { clic(c2.querySelector('.cp-modal__close')); });
+  chequeo('sin montos cargados cierra sin preguntar', cerrado === 1 && !confirmar());
+
+  await act(async () => {
+    escribirL(c2.querySelector('.cp-liquidar-masivo__grupo .cp-liquidar-masivo__monto input'), '40000');
+  });
+  await act(async () => { clic(c2.querySelector('.cp-modal__close')); });
+  chequeo('con montos, la X pregunta en vez de cerrar',
+    cerrado === 1 && /Tenés 1 monto cargado sin liquidar/.test(confirmar()?.textContent || ''),
+    `(${confirmar()?.textContent})`);
+  chequeo('mientras pregunta no se puede liquidar', !botonDe('Cancelar') && ![...c2.querySelectorAll('button')].some((b) => b.textContent.startsWith('Liquidar ')));
+  await act(async () => { clic(botonDe('Seguir cargando')); });
+  chequeo('seguir cargando vuelve sin perder nada',
+    !confirmar() && c2.querySelector('.cp-liquidar-masivo__grupo .cp-liquidar-masivo__monto input').value === '40000');
+
+  await act(async () => { clicOverlay(); });
+  chequeo('un clic afuera del modal tambien pregunta', cerrado === 1 && !!confirmar());
+  await act(async () => { clic(botonDe('Seguir cargando')); });
+  await act(async () => { clic(botonDe('Cancelar')); });
+  chequeo('y el boton Cancelar tambien', cerrado === 1 && !!confirmar());
+  await act(async () => { clic(botonDe('Cerrar sin liquidar')); });
+  chequeo('cerrar sin liquidar cierra', cerrado === 2);
+
+  await act(async () => { m2.root.unmount(); });
 }
 
 console.log(`\n${'='.repeat(52)}`);
